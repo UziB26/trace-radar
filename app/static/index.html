@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TRACE-RADAR // Smart Log &amp; Crash Explainer</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="hud-grid-overlay" aria-hidden="true"></div>
+
+  <header class="hud-header">
+    <div class="brand">
+      <div class="radar-beacon" aria-hidden="true">
+        <span class="beacon-core"></span>
+        <span class="beacon-ring"></span>
+      </div>
+      <div>
+        <h1 class="brand-title">TRACE-RADAR</h1>
+        <p class="brand-sub">SMART LOG &amp; CRASH EXPLAINER // LOCAL DIAGNOSTIC HUD</p>
+      </div>
+    </div>
+
+    <div class="header-telemetry">
+      <div id="llm-badge" class="telemetry-pill" title="Active LLM Provider &amp; Model">
+        <span id="llm-status-dot" class="status-dot"></span>
+        <span id="llm-badge-text">Spark · ornith-1.5-35b</span>
+        <span id="stream-tag" class="micro-tag">SSE</span>
+      </div>
+      <div class="shortcut-hint" title="Press Ctrl+Enter or Cmd+Enter to analyze">
+        <kbd>Ctrl</kbd>+<kbd>Enter</kbd> Analyze
+      </div>
+    </div>
+  </header>
+
+  <main class="hud-workspace">
+    <!-- LEFT PANE: INPUT & RECENT INCIDENTS -->
+    <section class="pane pane-input hud-panel">
+      <div class="panel-header">
+        <span class="panel-label">01 // TRACE INGESTION</span>
+        <div class="panel-actions">
+          <button id="sample-btn" type="button" class="btn-ghost">Load Sample</button>
+          <button id="clear-btn" type="button" class="btn-ghost">Clear</button>
+        </div>
+      </div>
+
+      <div id="drop-zone" class="drop-zone">
+        <textarea
+          id="raw-log-input"
+          class="trace-textarea"
+          spellcheck="false"
+          placeholder="Paste raw Python, pytest, Node/TS, Java, Docker, or stderr stack trace here — or drag &amp; drop a .log file...&#10;&#10;Secrets, API keys, tokens, emails, and IPs are automatically redacted locally before leaving your machine."
+        ></textarea>
+        <div id="drop-overlay" class="drop-overlay hidden">
+          <span>DROP LOG FILE TO LOAD</span>
+        </div>
+      </div>
+
+      <div class="controls-row">
+        <label class="field-group" for="repo-path-input">
+          <span class="field-label">LOCAL REPO ROOT (PATH-JAILED)</span>
+          <input
+            id="repo-path-input"
+            type="text"
+            class="hud-input"
+            placeholder="."
+            spellcheck="false"
+          />
+        </label>
+
+        <button id="analyze-btn" type="button" class="btn-primary">
+          <span class="btn-spinner hidden" id="analyze-spinner"></span>
+          <span id="analyze-btn-label">ANALYZE CRASH</span>
+        </button>
+      </div>
+
+      <div id="error-banner" class="error-banner hidden" role="alert"></div>
+
+      <div class="history-section">
+        <div class="panel-header history-header">
+          <span class="panel-label">02 // INCIDENT HISTORY</span>
+          <span id="history-count" class="micro-tag">0</span>
+        </div>
+        <ul id="history-list" class="history-list">
+          <li class="history-empty">No incidents recorded yet.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- RIGHT PANE: 5-SECOND TRIAGE CARD -->
+    <section class="pane pane-triage hud-panel">
+      <div class="panel-header">
+        <span class="panel-label">03 // 5-SECOND TRIAGE CARD</span>
+        <span id="incident-id-tag" class="mono-muted">STANDBY</span>
+      </div>
+
+      <!-- EMPTY STATE -->
+      <div id="triage-empty" class="triage-empty">
+        <svg class="radar-reticle" viewBox="0 0 160 160" aria-hidden="true">
+          <circle cx="80" cy="80" r="68" class="reticle-ring" />
+          <circle cx="80" cy="80" r="44" class="reticle-ring dashed" />
+          <circle cx="80" cy="80" r="20" class="reticle-ring" />
+          <line x1="80" y1="6" x2="80" y2="154" class="reticle-axis" />
+          <line x1="6" y1="80" x2="154" y2="80" class="reticle-axis" />
+          <path d="M80 80 L80 12 A68 68 0 0 1 138 46 Z" class="reticle-sweep" />
+          <circle cx="80" cy="80" r="3.5" class="reticle-dot" />
+        </svg>
+        <h2 class="empty-title">AWAITING CRASH TELEMETRY</h2>
+        <p class="empty-copy">
+          Paste a stack trace on the left, drop a log file, or pipe directly from your terminal:
+        </p>
+        <pre class="cli-hint"><code>pytest 2&gt;&amp;1 | uv run python cli.py pipe</code></pre>
+      </div>
+
+      <!-- ACTIVE TRIAGE CARD -->
+      <article id="triage-card" class="triage-card hidden">
+        <!-- Top Telemetry Strip -->
+        <div class="card-telemetry-bar">
+          <div class="badge-cluster">
+            <span id="card-runtime" class="hud-badge badge-runtime">PYTHON</span>
+            <span id="card-exception" class="hud-badge badge-exception">ValueError</span>
+            <span id="card-redactions" class="hud-badge badge-shield" title="Secrets &amp; PII masked locally before LLM call">
+              0 secrets masked
+            </span>
+            <span id="card-metrics" class="hud-badge badge-meta">0 tok · 0.0s</span>
+          </div>
+
+          <div class="confidence-widget" title="Model diagnostic confidence">
+            <svg class="confidence-ring" viewBox="0 0 56 56">
+              <circle cx="28" cy="28" r="22" class="ring-track" />
+              <circle cx="28" cy="28" r="22" class="ring-fill" id="confidence-arc" />
+            </svg>
+            <div class="confidence-value">
+              <span id="confidence-pct">0%</span>
+              <small>CONF</small>
+            </div>
+          </div>
+        </div>
+
+        <!-- Headline -->
+        <h2 id="card-headline" class="card-headline"></h2>
+
+        <!-- Suspect File:Line & Commit -->
+        <div id="suspect-bar" class="suspect-bar hidden">
+          <div id="suspect-location-chip" class="suspect-chip hidden">
+            <span class="chip-label">SUSPECT</span>
+            <code id="suspect-location"></code>
+          </div>
+          <div id="suspect-commit-chip" class="suspect-chip chip-commit hidden">
+            <span class="chip-label">COMMIT</span>
+            <code id="suspect-commit"></code>
+          </div>
+        </div>
+
+        <!-- Root Cause -->
+        <div class="card-section">
+          <h3 class="section-title">ROOT CAUSE</h3>
+          <p id="card-root-cause" class="root-cause-text"></p>
+        </div>
+
+        <!-- Smallest Fix Steps -->
+        <div class="card-section">
+          <h3 class="section-title">SMALLEST FIX TO TRY FIRST</h3>
+          <ol id="card-steps" class="fix-steps-list"></ol>
+        </div>
+
+        <!-- Suggested Patch -->
+        <div id="patch-section" class="card-section hidden">
+          <div class="section-header-row">
+            <h3 class="section-title">SUGGESTED PATCH</h3>
+            <button id="copy-patch-btn" type="button" class="btn-ghost btn-small">
+              Copy Patch
+            </button>
+          </div>
+          <pre id="card-patch" class="code-viewer diff-viewer"></pre>
+        </div>
+
+        <!-- Collapsible Evidence Drawer -->
+        <details id="evidence-drawer" class="evidence-drawer">
+          <summary class="evidence-summary">
+            <span>INSPECT REDACTED TRACE &amp; CORRELATED SOURCE</span>
+            <span id="evidence-meta" class="mono-muted"></span>
+          </summary>
+          <div class="evidence-body">
+            <div class="evidence-tabs">
+              <button type="button" class="tab-btn active" data-tab="trace">Redacted Traceback</button>
+              <button type="button" class="tab-btn" data-tab="snippets">Local Source Snippets</button>
+            </div>
+            <pre id="evidence-trace" class="code-viewer evidence-pane"></pre>
+            <div id="evidence-snippets" class="snippets-pane hidden"></div>
+          </div>
+        </details>
+      </article>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
